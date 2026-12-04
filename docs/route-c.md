@@ -74,7 +74,61 @@ app/
 - **Shizuku**：App 通过 Shizuku API 起 UserService（跑在 shell 域），由它 fork 出
   `uinput_touch` 并持有管道。用户体验最好（不用每次 adb），代价是依赖 Shizuku。
 
-## 5. 顺序建议
+## 5. 第 2 步：十分钟验证注入
+
+不需要 App、不需要抓屏授权，先把「手」验一下。
+
+**① 编译**（自己的电脑，装好 NDK）：
+
+```bash
+NDK=$HOME/Android/Sdk/ndk/26.1.10909125
+CC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang
+$CC -O2 -static -o uinput_touch native/uinput_touch.c
+file uinput_touch          # 应显示 ARM aarch64
+```
+
+**② 推送并启动**：
+
+```bash
+adb push uinput_touch /data/local/tmp/
+adb shell chmod 755 /data/local/tmp/uinput_touch
+adb shell /data/local/tmp/uinput_touch -p 1080 2400
+```
+
+`-p 宽 高` 让你直接用像素坐标；不加就是设备的 0–32767 量程。
+启动后 stderr 会打印 `device "lvc-touch" ready (pixel mode)`，**不要关掉这个会话**。
+
+**③ 注入**（在同一个会话里敲）：
+
+```
+d 0 540 1200
+u 0
+```
+
+屏幕应当有一根手指按下又抬起。`d` 是按下（slot 0），`u` 是抬起。
+
+**④ 确认设备真的存在**：
+
+```bash
+adb shell getevent -lp | grep -i lvc
+adb shell dumpsys input | grep -i lvc
+```
+
+**⑤ 量写入开销**（不是端到端，但能先排掉"慢得离谱"）：
+
+```bash
+time (for i in $(seq 1 100); do echo "d 0 540 1200"; echo "u 0"; done \
+      | adb shell /data/local/tmp/uinput_touch -p 1080 2400 > /dev/null)
+```
+
+端到端延迟（写下到画面响应）只能靠外部手段：高速摄像，或者做一个会闪的白点，
+用抓屏数帧。前者准，后者快。
+
+**这一步能证伪的东西**：如果连 `d/u` 都没反应，问题不在推理或 App，而在
+`/dev/uinput` 权限（shell 不在 uhid 组、或 SELinux 拒绝）——先 `adb shell id` 看
+groups 里有没有 `3011(uhid)`，再看 `ls -lZ /dev/uinput`。
+
+## 6. 顺序建议
 
 1. ✅ 协议层（`uinput.py`）+ C 注入器（`native/uinput_touch.c`）——已完成、已编译
 2. 把 `uinput_touch` 推到设备上，用 `adb shell` 起起来，验证「能点、延迟多少」
@@ -84,7 +138,7 @@ app/
 
 第 2 步就能把「注入是否真的 1–5ms」这件事证实或证伪，成本最低，收益最大。
 
-## 6. 必须知道的副作用
+## 7. 必须知道的副作用
 
 - 系统里会多出一个 `SOURCE_TOUCHSCREEN` 设备。正常手机只有一块触摸屏，
   枚举到两块本身就是异常信号。

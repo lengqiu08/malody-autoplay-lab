@@ -12,6 +12,10 @@
  *     q                  退出
  *   每条命令自己带 SYN_REPORT，所以调用方不需要再发同步。
  *
+ * 坐标：
+ *   默认按设备的绝对量程 0..32767 解释。
+ *   加 -p <宽> <高> 后按像素解释，内部自动换算（如 -p 1080 2400）。
+ *
  * 编译（NDK）：
  *     $CC -O2 -o uinput_touch uinput_touch.c
  *   Linux 上做语法/逻辑验证：
@@ -36,6 +40,7 @@
 #define COORD_MAX 32767
 
 static int fd = -1;
+static int px_w = 0, px_h = 0; /* 非 0 表示按像素坐标解释 */
 
 static void die(const char *msg) {
     fprintf(stderr, "uinput_touch: %s: %s\n", msg, strerror(errno));
@@ -107,19 +112,33 @@ static void create_device(const char *name) {
     usleep(120 * 1000);
 }
 
+static int to_abs_x(int v) {
+    if (px_w <= 0) return v;
+    if (v < 0) v = 0;
+    if (v >= px_w) v = px_w - 1;
+    return (int)((long)v * COORD_MAX / (px_w - 1));
+}
+
+static int to_abs_y(int v) {
+    if (px_h <= 0) return v;
+    if (v < 0) v = 0;
+    if (v >= px_h) v = px_h - 1;
+    return (int)((long)v * COORD_MAX / (px_h - 1));
+}
+
 static void down(int slot, int x, int y) {
     emit(EV_ABS, ABS_MT_SLOT, slot);
     emit(EV_ABS, ABS_MT_TRACKING_ID, slot + 1);
-    emit(EV_ABS, ABS_MT_POSITION_X, x);
-    emit(EV_ABS, ABS_MT_POSITION_Y, y);
+    emit(EV_ABS, ABS_MT_POSITION_X, to_abs_x(x));
+    emit(EV_ABS, ABS_MT_POSITION_Y, to_abs_y(y));
     emit(EV_ABS, ABS_MT_TOUCH_MAJOR, 6);
     syn();
 }
 
 static void move(int slot, int x, int y) {
     emit(EV_ABS, ABS_MT_SLOT, slot);
-    emit(EV_ABS, ABS_MT_POSITION_X, x);
-    emit(EV_ABS, ABS_MT_POSITION_Y, y);
+    emit(EV_ABS, ABS_MT_POSITION_X, to_abs_x(x));
+    emit(EV_ABS, ABS_MT_POSITION_Y, to_abs_y(y));
     syn();
 }
 
@@ -130,12 +149,23 @@ static void up(int slot) {
 }
 
 int main(int argc, char **argv) {
-    const char *name = (argc > 1) ? argv[1] : "lvc-touch";
+    const char *name = "lvc-touch";
     int sx, sy, slot;
     char cmd[64];
+    int i;
+
+    for (i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-p") == 0 && i + 2 < argc) {
+            px_w = atoi(argv[++i]);
+            px_h = atoi(argv[++i]);
+        } else if (argv[i][0] != '-') {
+            name = argv[i];
+        }
+    }
 
     create_device(name);
-    fprintf(stderr, "uinput_touch: device \"%s\" ready\n", name);
+    fprintf(stderr, "uinput_touch: device \"%s\" ready%s\n", name,
+            px_w > 0 ? " (pixel mode)" : "");
     printf("ready\n");
     fflush(stdout);
 
