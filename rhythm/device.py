@@ -25,6 +25,7 @@ import urllib.request
 from dataclasses import dataclass
 
 from . import png as pnglib
+from .adaptive import AdaptiveDetector
 from .detect import detect_notes
 from .render import Field
 from .sched import Scheduler, Windows
@@ -169,6 +170,16 @@ class NullInjector:
         self.taps.append((int(x), int(y)))
 
 
+def fit_background(field: Field, source, frames: int = 6) -> AdaptiveDetector:
+    """抓几帧空场，学出背景模板。要在音符进入画面前调用（开场那几秒）。"""
+    det = AdaptiveDetector(field)
+    for _ in range(frames):
+        f = source.read()
+        det.observe(f.rgb, f.width, f.height)
+    det.freeze()
+    return det
+
+
 class RealtimeRunner:
     """真机主循环。
 
@@ -185,6 +196,7 @@ class RealtimeRunner:
         scroll_init: float = 600.0,
         windows: Windows | None = None,
         warmup_frames: int = 0,
+        detector=None,
     ) -> None:
         self.field = field
         self.source = source
@@ -192,6 +204,7 @@ class RealtimeRunner:
         self.tracker = Tracker(field, scroll_init=scroll_init)
         self.sched = Scheduler(lead=lead, windows=windows or Windows())
         self.warmup_frames = warmup_frames
+        self.detector = detector
         self.taps: list[dict] = []
 
     def run(self, max_frames: int = 600, duration: float | None = None) -> dict:
@@ -211,7 +224,10 @@ class RealtimeRunner:
                     break
                 continue
             t_read = time.perf_counter() - t0
-            blobs = detect_notes(frame.rgb, frame.width, frame.height, self.field)
+            if self.detector is not None:
+                blobs = self.detector.detect(frame.rgb, frame.width, frame.height)
+            else:
+                blobs = detect_notes(frame.rgb, frame.width, frame.height, self.field)
             tracks = self.tracker.update(t_read, blobs)
             if frames >= self.warmup_frames:
                 for tap in self.sched.poll(t_read, tracks):

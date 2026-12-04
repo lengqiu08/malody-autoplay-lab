@@ -4,6 +4,7 @@
 面向 Malody / Malody V 这类 4K-7K 模式，坐标与判定线可配，也适用于任何「音符从上方落到判定线」的游戏。
 
 零依赖（纯标准库），全部测试与仿真开箱即跑。
+Malody 与 Malody V 走同一套代码，换版本/换皮肤只需重跑一次标定——见 [docs/malody-v.md](docs/malody-v.md)。
 
 > **边界**：只在本地/离线跑。Malody 有在线成绩，自动打歌在那里算作弊，上传会封号——
 > 别传。本仓库不碰网络、不写分数、不做任何反检测。
@@ -21,6 +22,7 @@
 |---|---|---|
 | 下落速度（游戏里的「速度」滑条） | 同一音符的帧间位移取中位数，几帧内收敛 | `rhythm/track.py` |
 | 链路延迟（抓屏+检测+注入） | 实测 p50，填进 `lead` 提前量 | `scripts/measure_latency.py` |
+| 轨道/判定线/皮肤（换版本时） | 从一张空场截图自动量，背景差分免调色 | `scripts/calibrate.py` |
 
 ## 结论（4K / 143 BPM / 75 音符）
 
@@ -62,7 +64,9 @@ python scripts/demo_rhythm.py --lanes 7 --bpm 165
 # 1. 量延迟 → 得到 p50，填进 lead
 python scripts/measure_latency.py --mode bridge --n 15     # 或 --mode adb
 
-# 2. 标定轨道：屏幕上四条轨道的 x 边界 + 判定线 y（填 Field）
+# 2. 标定轨道与判定线：开场空场时抓一帧，自动量
+python scripts/calibrate.py --capture bridge --lanes 4 --lead 48 --out mv4k.json
+
 # 3. 下落速度不用填，Tracker 自动估；等 tracker.calibrated 为真再输出
 # 4. 判定窗口按目标游戏实测值填 Windows（默认 ±25/50/80/110ms 只是量级参考）
 ```
@@ -90,22 +94,25 @@ print(runner.run(duration=60))
 
 ```
 rhythm/
-├── chart.py    谱面模型（lane / t / tap·hold）+ 确定性生成器
-├── render.py   渲染：音符下沿压到判定线 = 该按的时刻
-├── detect.py   逐 lane 切竖直亮段，输出下沿 y
-├── track.py    跨帧关联 + 下落速度标定
-├── sched.py    判定窗口 + 调度（lead = 实测延迟）
-├── sim.py      全链路仿真：渲染→检测→跟踪→调度→注入→判定
-├── device.py   真机：抓屏 / 注入 / 实时主循环
-└── png.py      纯标准库 PNG 解码
+├── chart.py      谱面模型（lane / t / tap·hold）+ 确定性生成器
+├── render.py     渲染：音符下沿压到判定线 = 该按的时刻（支持换主题/自定义轨道边界）
+├── detect.py     颜色谓词检测（自建靶场用）
+├── adaptive.py   背景差分检测：换皮肤、换引擎都不用重调阈值
+├── calibrate.py  从截图量 lane 分隔线 / 判定线，产出 profile.json
+├── track.py      跨帧关联 + 下落速度标定
+├── sched.py      判定窗口 + 调度（lead = 实测延迟）
+├── sim.py        全链路仿真：渲染→检测→跟踪→调度→注入→判定
+├── device.py     真机：抓屏 / 注入 / 实时主循环 / 背景学习
+└── png.py        纯标准库 PNG 解码
 ```
 
 ## 现状与限制
 
-- 仿真链路已被 17 个测试覆盖（含冷启动测速、lead 补偿、注入异常）。
+- 仿真链路已被 27 个测试覆盖（含冷启动测速、lead 补偿、换皮肤检测、标定量取、注入异常）。
 - **真机部分没有实测数据**：开发机上的屏幕读取授权是关的（`SCREEN_MODE_OFF`），
   所以本仓库不含任何编造的真机延迟数字。
-- Malody V 是 Unity 重写版，画面元素不同，`detect._is_note_pixel` 的阈值与 lane 边界要重新标一次。
+- **长条（hold）只按一次**，不会持续按住；Slide / Catch / Ring / Pad 模式不支持。
+- Malody V 的动态背景会误检，判定光效可能产生假音符，调高 `delta` / `min_rows`。
 - 判定窗口默认值不是 Malody 的官方数值，接之前自己量。
 
 ## 许可

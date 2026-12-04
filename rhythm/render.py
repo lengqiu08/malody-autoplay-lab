@@ -35,6 +35,10 @@ class Field:
         lanes: int = 4,
         judge_y: int = 208,
         note_h: int = 14,
+        lane_edges: list[int] | None = None,
+        note_colors: list[tuple[int, int, int]] | None = None,
+        bg_top: tuple[int, int, int] | None = None,
+        bg_bottom: tuple[int, int, int] | None = None,
     ) -> None:
         self.width = width
         self.height = height
@@ -43,13 +47,27 @@ class Field:
         self.note_h = note_h
         self.lane_w = width / lanes
         self._bg: bytes | None = None
+        # 主题可换：Malody V 换皮后只需换这一组，检测端用自适应检测器，不用改阈值
+        self.lane_edges = list(lane_edges) if lane_edges else None
+        self.note_colors = note_colors or NOTE_COLORS
+        self.bg_top = bg_top or BG_TOP
+        self.bg_bottom = bg_bottom or BG_BOTTOM
 
     def lane_x(self, lane: int) -> tuple[int, int]:
+        if self.lane_edges:
+            left = 0 if lane == 0 else self.lane_edges[lane - 1]
+            right = self.width if lane == self.lanes - 1 else self.lane_edges[lane]
+            return left + 2, right - 2
         x0 = int(round(lane * self.lane_w)) + 2
         x1 = int(round((lane + 1) * self.lane_w)) - 2
         return x0, x1
 
     def lane_of(self, x: float) -> int:
+        if self.lane_edges:
+            for i, edge in enumerate(self.lane_edges):
+                if x < edge:
+                    return i
+            return self.lanes - 1
         return min(self.lanes - 1, max(0, int(x // self.lane_w)))
 
     def note_bottom(self, t: float, t_hit: float, scroll: float) -> float:
@@ -68,9 +86,9 @@ class Field:
         buf = bytearray(w * h * 3)
         for y in range(h):
             k = y / max(1, h - 1)
-            r = int(BG_TOP[0] + (BG_BOTTOM[0] - BG_TOP[0]) * k)
-            g = int(BG_TOP[1] + (BG_BOTTOM[1] - BG_TOP[1]) * k)
-            b = int(BG_TOP[2] + (BG_BOTTOM[2] - BG_TOP[2]) * k)
+            r = int(self.bg_top[0] + (self.bg_bottom[0] - self.bg_top[0]) * k)
+            g = int(self.bg_top[1] + (self.bg_bottom[1] - self.bg_top[1]) * k)
+            b = int(self.bg_top[2] + (self.bg_bottom[2] - self.bg_top[2]) * k)
             row = y * w * 3
             for x in range(w):
                 i = row + x * 3
@@ -98,7 +116,7 @@ class Field:
         buf = bytearray(self._background())
 
         for note in chart.notes:
-            color = NOTE_COLORS[note.lane % len(NOTE_COLORS)]
+            color = self.note_colors[note.lane % len(self.note_colors)]
             if note.kind == "hold":
                 top = self.note_bottom(t, note.t, scroll) - self.note_h
                 bottom = self.note_bottom(t, note.end(), scroll)
