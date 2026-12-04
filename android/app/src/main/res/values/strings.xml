@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LVC 节奏桥</string>
+    <string name="a11y_desc">用于向游戏注入触摸事件（本地测试用，不上传任何数据）</string>
+    <string name="notif_channel">屏幕采集</string>
+</resources>

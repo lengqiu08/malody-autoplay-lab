@@ -12,6 +12,10 @@
  *     q                  退出
  *   每条命令自己带 SYN_REPORT，所以调用方不需要再发同步。
  *
+ * 一次性执行：
+ *     uinput_touch -p 1080 2400 -c "d 0 500 1200;u 0"
+ *   适合「一次调用做一次手势」的场合（进程启动约 20–40ms）。
+ *
  * 坐标：
  *   默认按设备的绝对量程 0..32767 解释。
  *   加 -p <宽> <高> 后按像素解释，内部自动换算（如 -p 1080 2400）。
@@ -126,6 +130,22 @@ static int to_abs_y(int v) {
     return (int)((long)v * COORD_MAX / (px_h - 1));
 }
 
+static void down(int slot, int x, int y);
+static void move(int slot, int x, int y);
+static void up(int slot);
+
+static void handle_line(char *line) {
+    int sx, sy, slot;
+    if (line[0] == 'q' || line[0] == 'Q') return;
+    if (line[0] == 'd' || line[0] == 'D') {
+        if (sscanf(line + 1, "%d %d %d", &slot, &sx, &sy) == 3) down(slot, sx, sy);
+    } else if (line[0] == 'm' || line[0] == 'M') {
+        if (sscanf(line + 1, "%d %d %d", &slot, &sx, &sy) == 3) move(slot, sx, sy);
+    } else if (line[0] == 'u' || line[0] == 'U') {
+        if (sscanf(line + 1, "%d", &slot) == 1) up(slot);
+    }
+}
+
 static void down(int slot, int x, int y) {
     emit(EV_ABS, ABS_MT_SLOT, slot);
     emit(EV_ABS, ABS_MT_TRACKING_ID, slot + 1);
@@ -150,7 +170,7 @@ static void up(int slot) {
 
 int main(int argc, char **argv) {
     const char *name = "lvc-touch";
-    int sx, sy, slot;
+    const char *script = NULL;
     char cmd[64];
     int i;
 
@@ -158,6 +178,8 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], "-p") == 0 && i + 2 < argc) {
             px_w = atoi(argv[++i]);
             px_h = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "-c") == 0 && i + 1 < argc) {
+            script = argv[++i];
         } else if (argv[i][0] != '-') {
             name = argv[i];
         }
@@ -169,17 +191,22 @@ int main(int argc, char **argv) {
     printf("ready\n");
     fflush(stdout);
 
-    while (fgets(cmd, sizeof(cmd), stdin) != NULL) {
-        if (cmd[0] == 'q' || cmd[0] == 'Q') break;
-        if (cmd[0] == 'd' || cmd[0] == 'D') {
-            if (sscanf(cmd + 1, "%d %d %d", &slot, &sx, &sy) == 3) down(slot, sx, sy);
-        } else if (cmd[0] == 'm' || cmd[0] == 'M') {
-            if (sscanf(cmd + 1, "%d %d %d", &slot, &sx, &sy) == 3) move(slot, sx, sy);
-        } else if (cmd[0] == 'u' || cmd[0] == 'U') {
-            if (sscanf(cmd + 1, "%d", &slot) == 1) up(slot);
+    if (script != NULL) {
+        char *copy = strdup(script);
+        char *tok = strtok(copy, ";");
+        while (tok != NULL) {
+            handle_line(tok);
+            tok = strtok(NULL, ";");
         }
-        printf("ok\n");
+        free(copy);
+        printf("done\n");
         fflush(stdout);
+    } else {
+        while (fgets(cmd, sizeof(cmd), stdin) != NULL) {
+            handle_line(cmd);
+            printf("ok\n");
+            fflush(stdout);
+        }
     }
 
     ioctl(fd, UI_DEV_DESTROY);
