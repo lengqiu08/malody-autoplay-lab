@@ -118,7 +118,11 @@ rhythm/
 ├── catch_mode.py Catch 模式：检测接球手与水果、跟踪落点、一维控制、接球判定
 ├── catch_runner.py Catch 真机主循环：抓一帧、拖一次（桥接手势一次性）
 ├── device.py     真机：抓屏 / 注入 / 实时主循环 / 背景学习
+├── uinput.py     uinput 触摸事件编码（shell 域的「手」，协议层）
 └── png.py        纯标准库 PNG 解码
+
+native/
+└── uinput_touch.c  虚拟触摸屏注入器（已编译验证，见 docs/route-c.md）
 ```
 
 ## 在 Termux 里跑？
@@ -128,9 +132,13 @@ rhythm/
 所以它只能当大脑：Catch 配 adb/Shizuku 能跑（3-8Hz），Key 的 ±25ms 窗口则不可能。
 详见 [docs/termux.md](docs/termux.md)。
 
+想要 30ms 以内只有一条路：**眼在 App（MediaProjection），手在 shell（uinput）**。
+协议层 `rhythm/uinput.py` 与 C 注入器 `native/uinput_touch.c` 已经在这里写完并编译验证，
+只差 App 外壳（需要 Android SDK）。见 [docs/route-c.md](docs/route-c.md)。
+
 ## 现状与限制
 
-- 仿真链路已被 39 个测试覆盖（含冷启动测速、lead 补偿、换皮肤检测、标定量取、Catch 移动能力、注入异常）。
+- 仿真链路已被 51 个测试覆盖（含冷启动测速、lead 补偿、换皮肤检测、标定量取、Catch 移动能力、注入异常）。
 - **真机部分没有实测数据**：开发机上的屏幕读取授权是关的（`SCREEN_MODE_OFF`），
   所以本仓库不含任何编造的真机延迟数字。
 - **长条（hold）只按一次**，不会持续按住；Slide / Ring / Pad 模式不支持。
