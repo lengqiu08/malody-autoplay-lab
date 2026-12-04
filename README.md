@@ -55,6 +55,7 @@ python -m unittest discover -s tests -t .   # 17 个测试，零依赖
 python scripts/demo_rhythm.py               # Key：延迟 / 抖动 / 帧率 评级表
 python scripts/demo_rhythm.py --lanes 7 --bpm 165
 python scripts/demo_catch.py                # Catch：移动能力 / 延迟 接球率
+python scripts/bench_local.py               # 计算预算：一帧要多久（Termux 可跑）
 python scripts/run_catch_device.py --mode bridge --duration 30   # Catch 真机（需授权）
 ```
 
@@ -119,6 +120,13 @@ rhythm/
 ├── device.py     真机：抓屏 / 注入 / 实时主循环 / 背景学习
 └── png.py        纯标准库 PNG 解码
 ```
+
+## 在 Termux 里跑？
+
+可以，但要知道边界：计算一帧只要 **1ms**（实测，Qualcomm aarch64），
+而 Termux 是普通应用 uid，**抓不到别人屏幕、也注入不了点击**。
+所以它只能当大脑：Catch 配 adb/Shizuku 能跑（3-8Hz），Key 的 ±25ms 窗口则不可能。
+详见 [docs/termux.md](docs/termux.md)。
 
 ## 现状与限制
 
