@@ -197,6 +197,7 @@ class RealtimeRunner:
         windows: Windows | None = None,
         warmup_frames: int = 0,
         detector=None,
+        clock=None,
     ) -> None:
         self.field = field
         self.source = source
@@ -205,14 +206,15 @@ class RealtimeRunner:
         self.sched = Scheduler(lead=lead, windows=windows or Windows())
         self.warmup_frames = warmup_frames
         self.detector = detector
+        self.clock = clock or time.perf_counter
         self.taps: list[dict] = []
 
     def run(self, max_frames: int = 600, duration: float | None = None) -> dict:
-        t0 = time.perf_counter()
+        t0 = self.clock()
         frames = 0
         errors = 0
         while frames < max_frames:
-            t = time.perf_counter() - t0
+            t = self.clock() - t0
             if duration is not None and t > duration:
                 break
             try:
@@ -223,7 +225,7 @@ class RealtimeRunner:
                 if errors >= 3:
                     break
                 continue
-            t_read = time.perf_counter() - t0
+            t_read = self.clock() - t0
             if self.detector is not None:
                 blobs = self.detector.detect(frame.rgb, frame.width, frame.height)
             else:
@@ -237,7 +239,7 @@ class RealtimeRunner:
                         {"lane": tap.lane, "note_t": round(tap.note_t, 4), "issued_at": round(t_read, 4)}
                     )
             frames += 1
-        elapsed = time.perf_counter() - t0
+        elapsed = self.clock() - t0
         return {
             "frames": frames,
             "fps": round(frames / elapsed, 1) if elapsed else 0,

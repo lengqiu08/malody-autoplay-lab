@@ -8,20 +8,29 @@ from rhythm.device import Bridge, Frame, NullInjector, RealtimeRunner
 from rhythm.render import Field
 
 
+class FakeClock:
+    """假时钟：让实时循环在测试里完全确定，不受 CI 机器负载影响。"""
+
+    def __init__(self) -> None:
+        self.t = 0.0
+
+    def __call__(self) -> float:
+        return self.t
+
+    def advance(self, dt: float) -> None:
+        self.t += dt
+
+
 class FakeSource:
-    """用真实渲染器造帧，时间按墙钟推进——和真机的时间语义一致。"""
+    """用真实渲染器造帧，时间由假时钟推进——语义与真机一致，但可复现。"""
 
-    def __init__(self, chart, field, scroll=620.0):
-        self.chart, self.field, self.scroll = chart, field, scroll
-        self.t0 = time.perf_counter()
-
-    def _pace(self) -> None:
-        # 真机每帧 30-100ms；这里 6ms 让音符每帧移动 ~3px，检测量化误差才不至于盖过速度
-        time.sleep(0.006)
+    def __init__(self, chart, field, clock: FakeClock, scroll: float = 620.0, dt: float = 1 / 60):
+        self.chart, self.field, self.clock = chart, field, clock
+        self.scroll, self.dt = scroll, dt
 
     def read(self) -> Frame:
-        self._pace()
-        t = time.perf_counter() - self.t0
+        self.clock.advance(self.dt)
+        t = self.clock()
         rgb = self.field.render(self.chart, t, self.scroll)
         return Frame(self.field.width, self.field.height, rgb, "fake-obs")
 
@@ -41,13 +50,14 @@ class DeviceTest(unittest.TestCase):
     def test_realtime_runner_taps_and_calibrates(self):
         field = Field(lanes=4)
         chart = Chart(lanes=4, notes=[Note(0, 0.35), Note(1, 0.55), Note(2, 0.75)])
-        src = FakeSource(chart, field, scroll=620.0)
+        clock = FakeClock()
+        src = FakeSource(chart, field, clock, scroll=620.0)
         inj = NullInjector()
-        runner = RealtimeRunner(field, src, inj, lead=0.0, scroll_init=500.0)
-        stats = runner.run(max_frames=160, duration=0.95)
+        runner = RealtimeRunner(field, src, inj, lead=0.0, scroll_init=500.0, clock=clock)
+        stats = runner.run(max_frames=120, duration=0.95)
         self.assertGreaterEqual(stats["taps"], 2)
         self.assertEqual(stats["errors"], 0)
-        self.assertAlmostEqual(stats["scroll_est"], 620.0, delta=40.0)
+        self.assertAlmostEqual(stats["scroll_est"], 620.0, delta=20.0)
 
     def test_null_injector_records(self):
         inj = NullInjector()
