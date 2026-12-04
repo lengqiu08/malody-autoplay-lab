@@ -3,9 +3,7 @@ name: android
 on:
   push:
     branches: [main]
-    paths:
-      - "android/**"
-      - ".github/workflows/android.yml"
+    tags: ["v*"]
   workflow_dispatch:
 
 jobs:
@@ -32,8 +30,25 @@ jobs:
       - name: Build debug APK
         run: gradle -p android assembleDebug --no-daemon --stacktrace
 
+      - name: 重命名为固定文件名
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk out/lvc-rhythm-bridge.apk
+
+      - name: 发布到 Release（仅 tag）
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/lvc-rhythm-bridge.apk
+          body: |
+            LVC 节奏桥（调试版）
+            - App 只做抓屏 + 注入 + 本地桥，不含游戏逻辑
+            - 首次安装需允许「安装未知应用」、开启无障碍、授权投屏
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - uses: actions/upload-artifact@v4
         with:
           name: lvc-rhythm-bridge-debug
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: out/lvc-rhythm-bridge.apk
           if-no-files-found: error
