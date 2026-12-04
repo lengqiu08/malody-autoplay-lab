@@ -69,6 +69,13 @@ class CatchSimTest(unittest.TestCase):
         b = run(chart, latency_ms=33, max_speed=600).metrics()
         self.assertEqual(a, b)
 
+    def test_curve_prediction_helps_when_speed_limited(self):
+        """横向预测只在「移动受限」时才有价值：速度够时两种做法都接得住。"""
+        chart = generate(bpm=150, bars=4, curve=1.0, curve_vx=200, seed=3)
+        pred = run(chart, latency_ms=33, max_speed=300, predict_x=True).metrics()
+        naive = run(chart, latency_ms=33, max_speed=300, predict_x=False).metrics()
+        self.assertGreaterEqual(pred["catch_rate"], naive["catch_rate"])
+
     def test_metrics_shape(self):
         chart = generate(bpm=150, bars=1, seed=2)
         m = run(chart, latency_ms=0, max_speed=900).metrics()

@@ -30,8 +30,9 @@ LINE = (60, 66, 84)
 @dataclass
 class CatchNote:
     t: float  # 到达判定线的时刻
-    x: float
+    x: float  # 到达时的横坐标
     kind: str = "fruit"  # fruit | droplet
+    vx: float = 0.0  # 横向速度（px/s），0 = 竖直下落；非 0 = 斜线/曲线
 
 
 @dataclass
@@ -47,15 +48,27 @@ class CatchChart:
         return max((n.t for n in self.notes), default=0.0)
 
 
-def generate(bpm: float = 150.0, bars: int = 8, seed: int = 3, width: int = 320) -> CatchChart:
-    """生成 Catch 谱面：四分音符出水果，中间偶尔撒 dropplet。"""
+def generate(
+    bpm: float = 150.0,
+    bars: int = 8,
+    seed: int = 3,
+    width: int = 320,
+    curve: float = 0.0,
+    curve_vx: float = 55.0,
+) -> CatchChart:
+    """生成 Catch 谱面：四分音符出水果，中间偶尔撒 dropplet。
+
+    `curve` > 0 时按比例给音符加上横向速度，用来模拟斜线/曲线轨道。
+    """
     rng = random.Random(seed)
     beat = 60.0 / bpm
     notes: list[CatchNote] = []
     start = 1.0
     for i in range(bars * 4):
         t = start + i * beat
-        notes.append(CatchNote(t=round(t, 4), x=rng.uniform(30, width - 30)))
+        x = rng.uniform(40, width - 40)
+        vx = rng.uniform(-curve_vx, curve_vx) if rng.random() < curve else 0.0
+        notes.append(CatchNote(t=round(t, 4), x=x, vx=round(vx, 2)))
         if rng.random() < 0.35:
             notes.append(CatchNote(t=round(t + beat / 2, 4), x=rng.uniform(30, width - 30), kind="droplet"))
     return CatchChart(notes=notes)
@@ -96,7 +109,8 @@ class CatchField:
                 continue
             color = FRUIT if n.kind == "fruit" else DROPLET
             r = self.note_r if n.kind == "fruit" else max(2, self.note_r // 2)
-            self._disc(buf, n.x, y, r, color)
+            x = n.x + n.vx * (t - n.t)  # 到达时刻正好在 n.x
+            self._disc(buf, x, y, r, color)
 
         # 接球手：底部的短横条 + 上方一小段弧
         self._rect(buf, catcher_x - self.catcher_w / 2, self.catch_y - 6, self.catcher_w, 8, CATCHER)
@@ -171,15 +185,21 @@ class FruitTrack:
     t_arrive: float
     last_t: float
     matched: int = 1
+    samples: list[tuple[float, float]] = field(default_factory=list)  # (t, x)
+    vx: float = 0.0
+    x_pred: float = 0.0  # 到达时刻的 x 预测
 
 
 class CatchTracker:
     """跟踪水果并预测到达时刻；顺带估下落速度。"""
 
-    def __init__(self, field: CatchField, fall_init: float = 240.0, tol: float = 22.0) -> None:
+    def __init__(
+        self, field: CatchField, fall_init: float = 240.0, tol: float = 22.0, predict_x: bool = True
+    ) -> None:
         self.field = field
         self.fall = fall_init
         self.tol = tol
+        self.predict_x = predict_x
         self.tracks: list[FruitTrack] = []
         self._next = 1
         self._fall_samples: list[float] = []
@@ -205,6 +225,8 @@ class CatchTracker:
                         y=y,
                         t_arrive=t + (self.field.catch_y - y) / self.fall,
                         last_t=t,
+                        samples=[(t, x)],
+                        x_pred=x,
                     )
                 )
                 self._next += 1
@@ -219,6 +241,11 @@ class CatchTracker:
                     self.fall = sorted(self._fall_samples)[len(self._fall_samples) // 2]
             tr.x, tr.y, tr.last_t = x, y, t
             tr.t_arrive = t + (self.field.catch_y - y) / self.fall
+            tr.samples.append((t, x))
+            if len(tr.samples) > 8:
+                tr.samples.pop(0)
+            tr.vx = _slope(tr.samples) if self.predict_x else 0.0
+            tr.x_pred = x + tr.vx * (tr.t_arrive - t)
             tr.matched = 1
 
         self.tracks += fresh
@@ -236,6 +263,7 @@ class CatchController:
         self._carry = 0.0
 
     def target(self, tracks: list[FruitTrack], now: float) -> FruitTrack | None:
+        """选最早到的一颗；注意用的是 **到达时刻的 x 预测**，不是当前 x。"""
         live = [tr for tr in tracks if tr.t_arrive > now - 0.02]
         if not live:
             return None
@@ -245,7 +273,8 @@ class CatchController:
         if target is None:
             return 0
         remaining = max(0.0, target.t_arrive - now - self.lead)
-        diff = target.x - pos
+        aim = target.x_pred if getattr(target, "x_pred", 0) else target.x
+        diff = aim - pos
         if abs(diff) <= self.deadzone:
             return 0
         if remaining <= 1e-3:
@@ -257,6 +286,18 @@ class CatchController:
         out = int(round(self._carry))
         self._carry -= out
         return out
+
+
+def _slope(samples: list[tuple[float, float]]) -> float:
+    """最小二乘拟合 x(t) 的斜率；样本不足 3 个时认为没有横向运动。"""
+    n = len(samples)
+    if n < 3:
+        return 0.0
+    tm = sum(s[0] for s in samples) / n
+    xm = sum(s[1] for s in samples) / n
+    num = sum((s[0] - tm) * (s[1] - xm) for s in samples)
+    den = sum((s[0] - tm) ** 2 for s in samples)
+    return num / den if den > 1e-9 else 0.0
 
 
 @dataclass
@@ -289,12 +330,13 @@ def run(
     catch_half_width: float = 24.0,
     noisy: float = 0.0,
     seed: int = 5,
+    predict_x: bool = True,
 ) -> CatchResult:
     chart = chart or generate()
     field = CatchField()
     rng = random.Random(seed)
     det = CatchDetector(field)
-    tracker = CatchTracker(field)
+    tracker = CatchTracker(field, predict_x=predict_x)
     ctrl = CatchController(max_speed=max_speed, lead=latency_ms / 1000.0)
 
     pos = field.width / 2
