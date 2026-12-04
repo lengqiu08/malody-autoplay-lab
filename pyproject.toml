@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "malody-autoplay-lab"
+version = "0.1.0"
+description = "下落式音游自动打歌实验台：音符检测、下落速度标定、延迟补偿与判定仿真"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "lengqiu08" }]
+keywords = ["rhythm-game", "malody", "autoplay", "timing", "computer-vision"]
+dependencies = []
+
+[tool.setuptools]
+packages = ["rhythm"]
