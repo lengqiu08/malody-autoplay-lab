@@ -83,3 +83,80 @@ def dominant_lane_pixels(rgb: bytes | bytearray, width: int, field: Field) -> li
                 if _is_note_pixel(rgb[base], rgb[base + 1], rgb[base + 2]):
                     counts[lane] += 1
     return counts
+
+
+# ---------------------------------------------------------------- 通用工具
+# Catch 模式需要「一堆任意形状的块」，Key 模式只需要竖直亮段，所以这里放在
+# 一起：掩码 + 4 邻域连通域，返回面积、质心、外接框。
+
+
+@dataclass
+class Blob:
+    x: float
+    y: float
+    w: float
+    h: float
+    area: int
+
+
+def mask_from_rgb(rgb, width: int, height: int, predicate, stride: int = 1) -> bytearray:
+    """stride>1 时按步长抽样，返回的是缩小后的掩码（尺寸 w//stride × h//stride）。"""
+    stride = max(1, int(stride))
+    mw, mh = width // stride, height // stride
+    mask = bytearray(mw * mh)
+    for my in range(mh):
+        y = my * stride
+        row = y * width
+        for mx in range(mw):
+            b = (row + mx * stride) * 3
+            if predicate(rgb[b], rgb[b + 1], rgb[b + 2]):
+                mask[my * mw + mx] = 1
+    return mask
+
+
+def connected_components(
+    mask, width: int, height: int, min_area: int = 8
+) -> list[Blob]:
+    seen = bytearray(width * height)
+    out: list[Blob] = []
+    for start in range(width * height):
+        if not mask[start] or seen[start]:
+            continue
+        stack = [start]
+        seen[start] = 1
+        area = 0
+        sx = sy = 0
+        minx, miny, maxx, maxy = width, height, -1, -1
+        while stack:
+            idx = stack.pop()
+            y, x = divmod(idx, width)
+            area += 1
+            sx += x
+            sy += y
+            minx, maxx = min(minx, x), max(maxx, x)
+            miny, maxy = min(miny, y), max(maxy, y)
+            if x > 0 and mask[idx - 1] and not seen[idx - 1]:
+                seen[idx - 1] = 1
+                stack.append(idx - 1)
+            if x + 1 < width and mask[idx + 1] and not seen[idx + 1]:
+                seen[idx + 1] = 1
+                stack.append(idx + 1)
+            if y > 0 and mask[idx - width] and not seen[idx - width]:
+                seen[idx - width] = 1
+                stack.append(idx - width)
+            if y + 1 < height and mask[idx + width] and not seen[idx + width]:
+                seen[idx + width] = 1
+                stack.append(idx + width)
+        if area < min_area:
+            continue
+        out.append(
+            Blob(
+                x=sx / area,
+                y=sy / area,
+                w=float(maxx - minx + 1),
+                h=float(maxy - miny + 1),
+                area=area,
+            )
+        )
+    out.sort(key=lambda b: b.area, reverse=True)
+    return out

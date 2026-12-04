@@ -1,7 +1,7 @@
 # malody-autoplay-lab
 
 **下落式音游的自动打歌实验台**：检测音符 → 标定下落速度 → 预测命中时刻 → 按实测延迟提前按下。
-面向 Malody / Malody V 这类 4K-7K 模式，坐标与判定线可配，也适用于任何「音符从上方落到判定线」的游戏。
+面向 Malody / Malody V：Key 模式（4K-7K 点按）与 **Catch 模式（一维跟踪接球）**，坐标与判定线可配。
 
 零依赖（纯标准库），全部测试与仿真开箱即跑。
 Malody 与 Malody V 走同一套代码，换版本/换皮肤只需重跑一次标定——见 [docs/malody-v.md](docs/malody-v.md)。
@@ -52,9 +52,20 @@ git clone https://github.com/lengqiu08/malody-autoplay-lab
 cd malody-autoplay-lab
 
 python -m unittest discover -s tests -t .   # 17 个测试，零依赖
-python scripts/demo_rhythm.py               # 延迟 / 抖动 / 帧率 评级表
+python scripts/demo_rhythm.py               # Key：延迟 / 抖动 / 帧率 评级表
 python scripts/demo_rhythm.py --lanes 7 --bpm 165
+python scripts/demo_catch.py                # Catch：移动能力 / 延迟 接球率
 ```
+
+## 两种模式，两个瓶颈
+
+| | Key（点按） | Catch（接球） |
+|---|---|---|
+| 瓶颈 | 延迟 + 抖动 | **横移速度** |
+| 66ms 延迟 | 不做补偿掉到 50% | 接球率不受影响 |
+| 结论 | 延迟可补偿，抖动不可 | 移动能力决定上限 |
+
+Catch 的判据一行就能写完：`|Δx| / T ≤ v_max`。详见 [docs/catch.md](docs/catch.md)。
 
 ## 真机上跑：四步标定
 
@@ -102,16 +113,18 @@ rhythm/
 ├── track.py      跨帧关联 + 下落速度标定
 ├── sched.py      判定窗口 + 调度（lead = 实测延迟）
 ├── sim.py        全链路仿真：渲染→检测→跟踪→调度→注入→判定
+├── catch_mode.py Catch 模式：检测接球手与水果、跟踪落点、一维控制、接球判定
 ├── device.py     真机：抓屏 / 注入 / 实时主循环 / 背景学习
 └── png.py        纯标准库 PNG 解码
 ```
 
 ## 现状与限制
 
-- 仿真链路已被 27 个测试覆盖（含冷启动测速、lead 补偿、换皮肤检测、标定量取、注入异常）。
+- 仿真链路已被 35 个测试覆盖（含冷启动测速、lead 补偿、换皮肤检测、标定量取、Catch 移动能力、注入异常）。
 - **真机部分没有实测数据**：开发机上的屏幕读取授权是关的（`SCREEN_MODE_OFF`），
   所以本仓库不含任何编造的真机延迟数字。
-- **长条（hold）只按一次**，不会持续按住；Slide / Catch / Ring / Pad 模式不支持。
+- **长条（hold）只按一次**，不会持续按住；Slide / Ring / Pad 模式不支持。
+- Catch 的**曲线轨道**与转盘/banana 未实现，当前假设水果竖直下落。
 - Malody V 的动态背景会误检，判定光效可能产生假音符，调高 `delta` / `min_rows`。
 - 判定窗口默认值不是 Malody 的官方数值，接之前自己量。
 
