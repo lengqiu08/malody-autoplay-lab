@@ -104,6 +104,28 @@ class Bridge:
             {"x": int(x), "y": int(y), "observationId": observation_id, "observe": 0},
         )
 
+    def swipe(
+        self,
+        observation_id: str,
+        dx: int,
+        dy: int = 0,
+        ms: int = 40,
+        anchor: tuple[int, int] = (540, 1200),
+    ) -> dict:
+        x0, y0 = anchor
+        return self.call(
+            "/app/ui/swipe",
+            {
+                "x1": x0,
+                "y1": y0,
+                "x2": x0 + int(dx),
+                "y2": y0 + int(dy),
+                "ms": int(ms),
+                "observationId": observation_id,
+                "observe": 0,
+            },
+        )
+
 
 class BridgeSource:
     name = "bridge"
@@ -131,6 +153,11 @@ class BridgeInjector:
             raise BridgeError("桥接注入需要同一帧的 observationId")
         self.bridge.tap(observation_id, x, y)
 
+    def swipe(self, dx: int, dy: int, observation_id: str | None = None) -> None:
+        if observation_id is None:
+            raise BridgeError("桥接注入需要同一帧的 observationId")
+        self.bridge.swipe(observation_id, dx, dy)
+
 
 class AdbSource:
     name = "adb"
@@ -154,10 +181,24 @@ class AdbInjector:
 
     def __init__(self, adb: str = "adb", serial: str | None = None) -> None:
         self.adb, self.serial = adb, serial
+        self.anchor = (540, 1200)
 
     def tap(self, x: int, y: int, observation_id: str | None = None) -> None:
         base = [self.adb] + (["-s", self.serial] if self.serial else [])
         subprocess.run(base + ["shell", "input", "tap", str(int(x)), str(int(y))], capture_output=True, timeout=10)
+
+    def swipe(self, dx: int, dy: int, observation_id: str | None = None) -> None:
+        x0, y0 = self.anchor
+        base = [self.adb] + (["-s", self.serial] if self.serial else [])
+        subprocess.run(
+            base
+            + [
+                "shell", "input", "swipe",
+                str(x0), str(y0), str(x0 + int(dx)), str(y0 + int(dy)), "40",
+            ],
+            capture_output=True,
+            timeout=10,
+        )
 
 
 class NullInjector:
@@ -165,9 +206,13 @@ class NullInjector:
 
     def __init__(self) -> None:
         self.taps: list[tuple[int, int]] = []
+        self.swipes: list[tuple[int, int]] = []
 
     def tap(self, x: int, y: int, observation_id: str | None = None) -> None:
         self.taps.append((int(x), int(y)))
+
+    def swipe(self, dx: int, dy: int, observation_id: str | None = None) -> None:
+        self.swipes.append((int(dx), int(dy)))
 
 
 def fit_background(field: Field, source, frames: int = 6) -> AdaptiveDetector:

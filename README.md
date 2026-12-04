@@ -55,6 +55,7 @@ python -m unittest discover -s tests -t .   # 17 个测试，零依赖
 python scripts/demo_rhythm.py               # Key：延迟 / 抖动 / 帧率 评级表
 python scripts/demo_rhythm.py --lanes 7 --bpm 165
 python scripts/demo_catch.py                # Catch：移动能力 / 延迟 接球率
+python scripts/run_catch_device.py --mode bridge --duration 30   # Catch 真机（需授权）
 ```
 
 ## 两种模式，两个瓶颈
@@ -114,13 +115,14 @@ rhythm/
 ├── sched.py      判定窗口 + 调度（lead = 实测延迟）
 ├── sim.py        全链路仿真：渲染→检测→跟踪→调度→注入→判定
 ├── catch_mode.py Catch 模式：检测接球手与水果、跟踪落点、一维控制、接球判定
+├── catch_runner.py Catch 真机主循环：抓一帧、拖一次（桥接手势一次性）
 ├── device.py     真机：抓屏 / 注入 / 实时主循环 / 背景学习
 └── png.py        纯标准库 PNG 解码
 ```
 
 ## 现状与限制
 
-- 仿真链路已被 35 个测试覆盖（含冷启动测速、lead 补偿、换皮肤检测、标定量取、Catch 移动能力、注入异常）。
+- 仿真链路已被 38 个测试覆盖（含冷启动测速、lead 补偿、换皮肤检测、标定量取、Catch 移动能力、注入异常）。
 - **真机部分没有实测数据**：开发机上的屏幕读取授权是关的（`SCREEN_MODE_OFF`），
   所以本仓库不含任何编造的真机延迟数字。
 - **长条（hold）只按一次**，不会持续按住；Slide / Ring / Pad 模式不支持。
